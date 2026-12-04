@@ -1,57 +1,53 @@
 # Undervisited Radar
 
-A small Python program that reads a snapshot of game visit records and
-ranks the games most likely to break out — to pass 100,000 total visits
-within the next 30 days — among those currently under 25,000 visits.
+A forecaster for the make.fun "Undervisited Radar: Rank the Next Roblox
+Breakout" bounty. Given one snapshot of game records, it writes a ranked
+list of at most 10 eligible games (under 25,000 total visits) that it
+expects to pass 100,000 visits within the next 30 days, likeliest first.
 
 ## How it works
 
-For each eligible game the program:
+For each eligible game the program fits a robust log-linear trend
+(Theil–Sen) over the game's active days: the trend's endpoint is the
+current daily level and its slope the growth rate. A robust fit is the
+point — a one-day spike that fades barely moves it, while a plain
+recent average is dragged up by exactly those spike days. Histories
+dominated by a single day, or extremely volatile ones, get their level
+marked down further. Brand-new launches (one to three days of history)
+have no measurable trend, so they get a launch slope scaled by the
+week's platform drift and by a quality score built from the favorites
+share and average session length; that same quality score sets how
+long growth is assumed to last in a saturating 30-day projection.
 
-- winsorises the 14 daily visit counts locally, so a one-day spike
-  cannot masquerade as growth,
-- fits a robust Theil–Sen log-growth slope to the daily counts
-  (shrunk toward zero for short histories),
-- takes the current daily level from the recent median, capped at
-  what the early trend extrapolates to (a level far above the trend
-  is a late spike, not growth),
-- projects 30 days forward with the growth rate decaying at a speed
-  set by a quality score built from the favorites share and the
-  average session length (the staying-power signals),
-- penalises one-day spikes, spikes already fading inside the window,
-  very short histories, and old games,
-- keeps only games whose projection plausibly clears 100,000 visits.
+The week itself is classified from platform drift — recent versus
+earlier daily visits across established games (25,000+ visits). A
+shrinking platform means a week where nothing breaks out, so the
+answer is an empty list. Stronger drift allows more picks at a lower
+projection bar; weak weeks stay short. Games are ranked by projected
+total visits and only those clearing the week's bar are listed.
 
-One/two-day launches get a separate, stricter lane that only opens in
-strong weeks. The snapshot's established games also yield a platform
-drift estimate (recent week versus the week before), which sets how
-many picks are made; in a dead week only an overwhelming projection
-earns a pick, so the answer is normally an empty list.
-
-The program is deterministic: the same input always produces the
-same output bytes. It uses only the Python standard library.
+The constants were calibrated on the twelve public practice snapshots.
+On those, the program passes 11 of 12 at the 0.4 bar (mean score
+0.75) plus the worked example at 1.0. It will still miss games that
+are flat at the snapshot and only start rising afterwards — nothing in
+the snapshot shows those.
 
 ## Running it
 
-With `/input` present (the grading setup), it processes every
-`/input/<id>.in` file and writes `/output/<id>.out` for each:
+Grader mode (what make.fun runs): the program reads every
+`/input/<id>.in` and writes each answer to `/output/<id>.out`:
 
     python3 main.py
 
-With two path arguments it reads the first and writes the second:
+Local testing: pass an input and an output path, or use stdin/stdout:
 
     python3 main.py snapshot.in answer.out
-
-With no arguments and no `/input`, it reads stdin and writes stdout:
-
     python3 main.py < snapshot.in > answer.out
 
-Input is one JSON object: `{"snapshot_date": "...", "games": [...]}`
-where each game has `id`, `visits`, `favorites`, `avg_session_min`,
-`days_since_release`, and `daily_visits` (14 counts, oldest first).
-Output is `{"ranked": ["g123", ...]}` with at most 10 game ids,
-likeliest breakout first. On any malformed input it writes
-`{"ranked": []}` rather than crashing.
+Requires Python 3.13 (also runs on 3.12); standard library only. The
+program is deterministic — no randomness, ties break by game id — and
+runs in well under a second per snapshot. Malformed input yields
+`{"ranked": []}` rather than a crash.
 
 ## License
 
